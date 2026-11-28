@@ -1,0 +1,31 @@
+# Secrets
+.env
+
+# Database with user data
+*.db
+*.sqlite
+*.sqlite3
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# IDE
+.idea/
+.vscode/
+
+# Logs and debug output
+*.log
+error.png
+error.html
+
+# OS
+.DS_Store
+Thumbs.db
