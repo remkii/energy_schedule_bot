@@ -12,25 +12,7 @@
 #         fact.append(response.json)
 #
 #     return fact
-"""
-Парсер Івано-Франківська (be-svitlo.oe.if.ua).
 
-Задача: перекласти їхній формат у формат парсера ДТЕК:
-
-    {
-        "update": "27.11.2026 21:17",
-        "data": {
-            <timestamp півночі дня>: {
-                "1.1": {"1": "yes", "2": "yes", ..., "24": "yes"},
-                "1.2": {...},
-            }
-        }
-    }
-
-Статуси годин: "yes" (світло є), "no" (немає всю годину),
-"first" (немає перші 30 хв), "second" (немає другі 30 хв).
-Година "h" означає проміжок від (h-1):00 до h:00.
-"""
 import logging
 import time
 from datetime import datetime
@@ -41,8 +23,6 @@ from curl_cffi import requests
 TZ = ZoneInfo("Europe/Kyiv")
 URL = "https://be-svitlo.oe.if.ua/schedule-by-queue"
 
-
-# --- Крок 1. Дрібні допоміжні функції -------------------------------------
 
 def to_minutes(time_str: str, is_end: bool = False) -> int:
     """"15:30" -> 930. Кінець "00:00" це кінець доби, тобто 1440."""
@@ -92,7 +72,6 @@ def intervals_to_hours(intervals: list) -> dict:
     return hours
 
 
-# --- Крок 3. Запит до сайту ------------------------------------------------
 
 def fetch_queue(group: str) -> list:
     response = requests.get(URL, params={"queue": group}, timeout=15)
@@ -100,7 +79,7 @@ def fetch_queue(group: str) -> list:
     return response.json()
 
 
-# --- Крок 4. Збираємо все разом -------------------------------------------
+
 
 def parse_oe_if(groups: list):
     data = {}          # {timestamp_дня: {група: {година: статус}}}
@@ -110,8 +89,6 @@ def parse_oe_if(groups: list):
         try:
             days = fetch_queue(group)
         except Exception:
-            # Група не відповіла: НЕ додаємо її в результат, щоб у БД
-            # лишився попередній графік, а не "світло є".
             logging.exception("OE IF: не вдалося завантажити групу %s", group)
             continue
 
@@ -132,7 +109,6 @@ def parse_oe_if(groups: list):
     }
 
 
-# --- Швидка перевірка: python parser_oeif.py --------------------------------
 
 if __name__ == "__main__":
     sample = [
