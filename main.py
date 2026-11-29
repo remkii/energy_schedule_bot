@@ -73,11 +73,12 @@ async def settings(message: Message):
 async def graph(message: Message):
     region, group = get_user(message.chat.id)
     schedule = get_schedule_by_group_and_region(group, region)
-    await message.answer(f"⚡Графік вимкнень для черги {group[3:]}\n{format_schedule_to_send(schedule)}")
+    await message.answer(f"⚡Графік вимкнень для черги {group.removeprefix("GPV")}\n{format_schedule_to_send(schedule)}")
 
 def region_keyboard():
     kb = InlineKeyboardBuilder()
-    kb.button(text="Київська область", callback_data="region:kyiv_oblast")
+    for code, info in REGIONS.items():
+        kb.button(text=info["name"], callback_data=f"region:{code}")
     return kb.as_markup()
 
 
@@ -94,7 +95,7 @@ async def on_group(callback: CallbackQuery):
     _, region, group = callback.data.split(":")
     save_user(callback.from_user.id, region, group)
     await callback.answer()
-    await callback.message.edit_text(f"Готово! Ваша черга: {group[3:]} ✅")
+    await callback.message.edit_text(f"Готово! Ваша черга: {group.removeprefix("GPV")} ✅")
 
 
 
@@ -102,7 +103,7 @@ async def on_group(callback: CallbackQuery):
 def group_keyboard(region):
     kb = InlineKeyboardBuilder()
     for group in REGIONS[region]["groups"]:
-        kb.button(text=f"Черга {group[3:]}", callback_data=f"group:{region}:{group}")
+        kb.button(text=f"Черга {group.removeprefix("GPV")}", callback_data=f"group:{region}:{group}")
     kb.adjust(2)
     return kb.as_markup()
 
