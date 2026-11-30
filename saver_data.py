@@ -1,3 +1,6 @@
+import datetime
+from zoneinfo import ZoneInfo
+
 from models import save_schedule
 from selector import REGIONS, select_parser
 
@@ -5,6 +8,8 @@ from selector import REGIONS, select_parser
 def save_schedule_data():
     changed = {}
     for region in REGIONS:
+        today = int(datetime.now(ZoneInfo("Europe/Kyiv"))
+                    .replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
         fact = select_parser(region)
         if not fact or not fact.get("data"):
             continue
@@ -19,6 +24,6 @@ def save_schedule_data():
                                        slots=slots,
                                        site_update=fact["update"],
                                        )
-                if status in ("new", "changed"):
-                    changed.setdefault(region, {}).setdefault(group, []).append(int(day))
+                if status in ("new", "changed") and int(day) >= today:
+                    changed.setdefault(region, {}).setdefault(group, {})[int(day)] = status
     return changed

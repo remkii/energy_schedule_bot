@@ -35,15 +35,18 @@ async def send_single_notification(bot, user_id, text):
 
 
 async def start_broadcast(bot, changed):
-    for region in REGIONS:
-        for group in REGIONS[region]["groups"]:
+    for region, groups in changed.items():
+        for group, days in groups.items():
             user_ids = get_users_by_group_and_region(region, group)
             if not user_ids:
-                print("No users found for region " + region + " and group " + group)
                 continue
-            schedule = get_schedule_by_group_and_region(group, region)
-            message_text = f"{f"🆕Додано новий графік для черги {group}" if changed == "new"
-            else f"🔄Оновлено графік для черги {group[3:]}"}\n{format_schedule_to_send(schedule)}"
+            schedule = get_schedule_by_group_and_region(region=region, group_name=group)
+            label = group.removeprefix("GPV")
+            if all(status=="new" for status in days.values()):
+                title = f"🆕Додано новий графік для черги {label}"
+            else:
+                title = f"🔄Оновлено графік для черги {label}"
+            message_text = f"{title}\n{format_schedule_to_send(schedule)}"
             tasks = [send_single_notification(bot, user_id, message_text) for user_id in user_ids]
             result = await asyncio.gather(*tasks)
             success_count = sum(1 for r in result if r)
@@ -51,7 +54,6 @@ async def start_broadcast(bot, changed):
 
 
 def get_outages(rows):
-
     segs = []
     for day, slots_json, *_ in rows:
         slots = json.loads(slots_json)
@@ -111,10 +113,10 @@ async def create_notification(bot):
                 diff = s[0] - now
                 diff_minutes = diff / 60
                 if 0 < diff_minutes <= 15:
-                    if not check_is_sended(region = region, group_name=group, start_time=int(s[0])):
+                    if not check_is_sended(region=region, group_name=group, start_time=int(s[0])):
                         message_text = f"Через {int(diff_minutes)} хвилин планується вимкнення для вашої черги {group[3:]}."
                         tasks = [send_single_notification(bot, user_id, message_text) for user_id in user_ids]
-                        add_notification(region,group,s[0])
+                        add_notification(region, group, s[0])
                         result = await asyncio.gather(*tasks)
                         success_count = sum(1 for r in result if r)
                         print(f"Successfully sended to {success_count}/{len(user_ids)} users")
