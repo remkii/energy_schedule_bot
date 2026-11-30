@@ -81,12 +81,16 @@ async def settings(message: Message):
 async def graph(message: Message):
     user_data = get_user(message.chat.id)
     if not user_data:
-        await message.answer("Спочатку оберіть регіон та чергу через /start ⚙️")
+        await message.answer("Ви ще не обрали регіон та чергу. Натисніть /start для налаштування ⚙️")
         return
+
     region, group = user_data
     schedule = get_schedule_by_group_and_region(region=region, group_name=group)
-    await message.answer(f"⚡Графік вимкнень для черги {group.removeprefix("GPV")}"
-                         f"\n{format_schedule_to_send(schedule)}")
+    await message.answer(
+        f"⚡ Графік вимкнень для черги {group.removeprefix('GPV')}\n"
+        f"{format_schedule_to_send(schedule)}"
+    )
+
 
 
 def region_keyboard():

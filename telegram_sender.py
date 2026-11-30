@@ -6,7 +6,6 @@ from datetime import datetime
 
 from zoneinfo import ZoneInfo
 
-
 from aiogram.exceptions import TelegramRetryAfter, TelegramForbiddenError
 
 from models import get_users_by_group_and_region, get_schedule_by_group_and_region, check_is_sended, add_notification
@@ -32,9 +31,6 @@ async def send_single_notification(bot, user_id, text):
             return False
 
 
-
-
-
 async def start_broadcast(bot, changed):
     for region, groups in changed.items():
         for group, days in groups.items():
@@ -43,7 +39,7 @@ async def start_broadcast(bot, changed):
                 continue
             schedule = get_schedule_by_group_and_region(region=region, group_name=group)
             label = group.removeprefix("GPV")
-            if all(status=="new" for status in days.values()):
+            if all(status == "new" for status in days.values()):
                 title = f"🆕Додано новий графік для черги {label}"
             else:
                 title = f"🔄Оновлено графік для черги {label}"
@@ -80,6 +76,7 @@ def upcoming(segs, now=None):
     now = now or datetime.now().timestamp()
     return [s for s in segs if s[1] > now]
 
+
 def format_duration(seconds):
     hours, remainder = divmod(seconds, 3600)
     minutes = remainder // 60
@@ -88,6 +85,7 @@ def format_duration(seconds):
     elif hours:
         return f"{hours} год"
     return f"{minutes} хв"
+
 
 def format_schedule_to_send(rows):
     tz = ZoneInfo("Europe/Kyiv")
@@ -102,7 +100,9 @@ def format_schedule_to_send(rows):
     for date_str, day_rows in days_data.items():
         all_segs = get_outages(day_rows)
         segs = upcoming(all_segs)
-        body = "\n".join(f"<blockquote>🔌 <b>{fmt(i[0])} – {fmt(i[1])}</b>  — (<i>на {format_duration(i[1] - i[0])}</i>)</blockquote>" for i in segs) or "<blockquote>Відключень немає ✅</blockquote>"
+        body = "\n".join(
+            f"<blockquote>🔌 <b>{fmt(i[0])} – {fmt(i[1])}</b>  — (<i>на {format_duration(i[1] - i[0])}</i>)</blockquote>"
+            for i in segs) or "<blockquote>Відключень немає ✅</blockquote>"
         parts.append(f"📅 {date_str}\n{body}")
 
     return "\n\n".join(parts)
@@ -114,7 +114,7 @@ async def create_notification(bot):
         for group in REGIONS[region]["groups"]:
             user_ids = get_users_by_group_and_region(region, group)
             if not user_ids:
-                #print("No users found for region " + region + " and group " + group)
+                # print("No users found for region " + region + " and group " + group)
                 continue
             schedule = get_schedule_by_group_and_region(region=region, group_name=group)
 
