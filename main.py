@@ -2,6 +2,8 @@ import asyncio
 import logging
 import os
 
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
 from aiogram.filters import CommandStart, Command
 from dotenv import load_dotenv
 from aiogram.types import Message, CallbackQuery
@@ -34,6 +36,7 @@ async def update_loop(bot):
             print(f"Видалено {deleted} старих записів.")
         await asyncio.sleep(INTERVAL)
 
+
 async def notification_loop(bot):
     while True:
         try:
@@ -45,19 +48,22 @@ async def notification_loop(bot):
             print(f"Видалено {deleted} старих сповіщень.")
         await asyncio.sleep(60)
 
+
 async def set_main_menu(bot):
     main_menu_commands = [
         types.BotCommand(
-            command="/start", description="🚀 Запустити бота/Реєстрація"
+            command="start", description="🚀 Запустити бота/Реєстрація"
         ),
         types.BotCommand(
-            command="/graph", description="📋 Показати мій графік вимкнень"
+            command="graph", description="📋 Показати мій графік вимкнень"
         ),
         types.BotCommand(
-            command="/settings", description="⚙️ Змінити регіон чи чергу"
+            command="settings", description="⚙️ Змінити регіон чи чергу"
         ),
     ]
     await bot.set_my_commands(main_menu_commands)
+
+
 @dp.message(CommandStart())
 async def start(message: Message):
     await message.answer("Привіт! ⚡\n"
@@ -65,15 +71,23 @@ async def start(message: Message):
                          "Оберіть свій регіон:", reply_markup=region_keyboard()
                          )
 
+
 @dp.message(Command("settings"))
 async def settings(message: Message):
     await message.answer("Оберіть свій регіон:", reply_markup=region_keyboard())
 
+
 @dp.message(Command("graph"))
 async def graph(message: Message):
-    region, group = get_user(message.chat.id)
-    schedule = get_schedule_by_group_and_region(group, region)
-    await message.answer(f"⚡Графік вимкнень для черги {group.removeprefix("GPV")}\n{format_schedule_to_send(schedule)}")
+    user_data = get_user(message.chat.id)
+    if not user_data:
+        await message.answer("Спочатку оберіть регіон та чергу через /start ⚙️")
+        return
+    region, group = user_data
+    schedule = get_schedule_by_group_and_region(region=region, group_name=group)
+    await message.answer(f"⚡Графік вимкнень для черги {group.removeprefix("GPV")}"
+                         f"\n{format_schedule_to_send(schedule)}")
+
 
 def region_keyboard():
     kb = InlineKeyboardBuilder()
@@ -86,7 +100,7 @@ def region_keyboard():
 async def on_region(callback: CallbackQuery):
     region = callback.data.split(":")[1]
     await callback.answer()
-    await callback.message.edit_text(f"Регіон обрано: {region}\n\n"
+    await callback.message.edit_text(f"Регіон обрано: {REGIONS[region]['name']}\n\n"
                                      f"Оберіть свою группу вимкнень:", reply_markup=group_keyboard(region))
 
 
@@ -96,8 +110,6 @@ async def on_group(callback: CallbackQuery):
     save_user(callback.from_user.id, region, group)
     await callback.answer()
     await callback.message.edit_text(f"Готово! Ваша черга: {group.removeprefix("GPV")} ✅")
-
-
 
 
 def group_keyboard(region):
@@ -111,7 +123,10 @@ def group_keyboard(region):
 async def main():
     if not TOKEN:
         raise RuntimeError('BOT_TOKEN environment variable is not set')
-    bot = Bot(token=TOKEN)
+    bot = Bot(
+        token=TOKEN,
+        default=DefaultBotProperties(parse_mode=ParseMode.HTML)
+    )
     await set_main_menu(bot)
     tasks = [
         asyncio.create_task(update_loop(bot)),

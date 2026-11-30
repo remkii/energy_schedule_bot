@@ -5,6 +5,8 @@ from collections import defaultdict
 from datetime import datetime
 
 from zoneinfo import ZoneInfo
+
+
 from aiogram.exceptions import TelegramRetryAfter, TelegramForbiddenError
 
 from models import get_users_by_group_and_region, get_schedule_by_group_and_region, check_is_sended, add_notification
@@ -30,8 +32,7 @@ async def send_single_notification(bot, user_id, text):
             return False
 
 
-# async def start_broadcast(region,group_name,message_text):
-#     user_ids=get_user_by
+
 
 
 async def start_broadcast(bot, changed):
@@ -79,6 +80,14 @@ def upcoming(segs, now=None):
     now = now or datetime.now().timestamp()
     return [s for s in segs if s[1] > now]
 
+def format_duration(seconds):
+    hours, remainder = divmod(seconds, 3600)
+    minutes = remainder // 60
+    if hours and minutes:
+        return f"{hours} год {minutes} хв"
+    elif hours:
+        return f"{hours} год"
+    return f"{minutes} хв"
 
 def format_schedule_to_send(rows):
     tz = ZoneInfo("Europe/Kyiv")
@@ -93,7 +102,7 @@ def format_schedule_to_send(rows):
     for date_str, day_rows in days_data.items():
         all_segs = get_outages(day_rows)
         segs = upcoming(all_segs)
-        body = "\n".join(f"🔌 {fmt(i[0])} – {fmt(i[1])}" for i in segs) or "Відключень немає ✅"
+        body = "\n".join(f"<blockquote>🔌 <b>{fmt(i[0])} – {fmt(i[1])}</b>  — (<i>на {format_duration(i[1] - i[0])}</i>)</blockquote>" for i in segs) or "<blockquote>Відключень немає ✅</blockquote>"
         parts.append(f"📅 {date_str}\n{body}")
 
     return "\n\n".join(parts)
@@ -105,16 +114,17 @@ async def create_notification(bot):
         for group in REGIONS[region]["groups"]:
             user_ids = get_users_by_group_and_region(region, group)
             if not user_ids:
-                print("No users found for region " + region + " and group " + group)
+                #print("No users found for region " + region + " and group " + group)
                 continue
-            schedule = get_schedule_by_group_and_region(group, region)
+            schedule = get_schedule_by_group_and_region(region=region, group_name=group)
+
             all_segs = get_outages(schedule)
             for s in all_segs:
                 diff = s[0] - now
                 diff_minutes = diff / 60
                 if 0 < diff_minutes <= 15:
                     if not check_is_sended(region=region, group_name=group, start_time=int(s[0])):
-                        message_text = f"Через {int(diff_minutes)} хвилин планується вимкнення для вашої черги {group[3:]}."
+                        message_text = f"Через {int(diff_minutes)} хвилин планується вимкнення для вашої черги {group.removeprefix("GPV")}."
                         tasks = [send_single_notification(bot, user_id, message_text) for user_id in user_ids]
                         add_notification(region, group, s[0])
                         result = await asyncio.gather(*tasks)
