@@ -13,6 +13,7 @@ from selector import REGIONS
 
 MAX_CONCURRENT_REQUESTS = 25
 semaphore = asyncio.Semaphore(MAX_CONCURRENT_REQUESTS)
+TZ = ZoneInfo("Europe/Kyiv")
 
 
 async def send_single_notification(bot, user_id, text):
@@ -88,22 +89,22 @@ def format_duration(seconds):
 
 
 def day_start(offset=0):
-    now = datetime.now(ZoneInfo("Europe/Kyiv"))
+    now = datetime.now(TZ)
     d = (now + timedelta(days=offset)).replace(hour=0, minute=0, second=0, microsecond=0)
     return int(d.timestamp())
 
 
 def format_day(title, row):
     if row is None:
-        return f"{title}\n <blockquote>Графік ще не опубліковано</blockquote>"
+        return None
     all_segs = get_outages([row])
     if not all_segs:
-        return f"{title}\n <blockquote>Відключень немає✅</blockquote>"
+        return f"{title}\n<blockquote>Відключень немає✅</blockquote>"
     segs = upcoming(all_segs)
     if not segs:
-        return f"{title}\n <blockquote>Більше відключень немає✅</blockquote>"
-    tz = ZoneInfo("Europe/Kyiv")
-    fmt = lambda ts: datetime.fromtimestamp(ts, tz).strftime("%H:%M")
+        return f"{title}\n<blockquote>Більше відключень немає✅</blockquote>"
+
+    fmt = lambda ts: datetime.fromtimestamp(ts, TZ).strftime("%H:%M")
     lines = "\n".join(
         f"<blockquote>🔌 <b>{fmt(i[0])} – {fmt(i[1])}</b>  — (<i>на {format_duration(i[1] - i[0])}</i>)</blockquote>"
         for i in segs)
@@ -112,10 +113,16 @@ def format_day(title, row):
 
 def format_schedule_to_send(rows):
     by_day = {row[0]: row for row in rows}
-    return "\n\n".join([
-        format_day("Сьогодні", by_day.get(day_start(0))),
-        format_day("Завтра", by_day.get(day_start(1))),
-    ])
+
+    parts = []
+    for name, offset in (("📅 Сьогодні", 0), ("📅 Завтра", 1)):
+        ts = day_start(offset)
+        date = datetime.fromtimestamp(ts, TZ).strftime("%d.%m")
+        formatting = format_day(f"{name} ({date})", by_day.get(ts))
+        if formatting:
+            parts.append(formatting)
+
+    return "\n\n".join(parts) or "<blockquote>Графіків наразі немає 📭</blockquote>"
 
 
 async def create_notification(bot):

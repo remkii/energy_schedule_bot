@@ -87,7 +87,7 @@ async def graph(message: Message):
     region, group = user_data
     schedule = get_schedule_by_group_and_region(region=region, group_name=group)
     await message.answer(
-        f"<b>⚡ Графік вимкнень для черги {group.removeprefix('GPV')}</b>\n"
+        f"<b>⚡ Графік вимкнень для черги {group.removeprefix('GPV')}</b>\n\n"
         f"{format_schedule_to_send(schedule)}"
     )
 
