@@ -2,7 +2,7 @@ import asyncio
 import json
 from collections import defaultdict
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from zoneinfo import ZoneInfo
 
@@ -40,9 +40,9 @@ async def start_broadcast(bot, changed):
             schedule = get_schedule_by_group_and_region(region=region, group_name=group)
             label = group.removeprefix("GPV")
             if all(status == "new" for status in days.values()):
-                title = f"🆕Додано новий графік для черги {label}"
+                title = f"<b>🆕Додано новий графік для черги {label}</b>"
             else:
-                title = f"🔄Оновлено графік для черги {label}"
+                title = f"<b>🔄Оновлено графік для черги {label}</b>"
             message_text = f"{title}\n{format_schedule_to_send(schedule)}"
             tasks = [send_single_notification(bot, user_id, message_text) for user_id in user_ids]
             result = await asyncio.gather(*tasks)
@@ -87,25 +87,35 @@ def format_duration(seconds):
     return f"{minutes} хв"
 
 
-def format_schedule_to_send(rows):
+def day_start(offset=0):
+    now = datetime.now(ZoneInfo("Europe/Kyiv"))
+    d = (now + timedelta(days=offset)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return int(d.timestamp())
+
+
+def format_day(title, row):
+    if row is None:
+        return f"{title}\n <blockquote>Графік ще не опубліковано</blockquote>"
+    all_segs = get_outages([row])
+    if not all_segs:
+        return f"{title}\n <blockquote>Відключень немає✅</blockquote>"
+    segs = upcoming(all_segs)
+    if not segs:
+        return f"{title}\n <blockquote>Більше відключень немає✅</blockquote>"
     tz = ZoneInfo("Europe/Kyiv")
     fmt = lambda ts: datetime.fromtimestamp(ts, tz).strftime("%H:%M")
-    days_data = defaultdict(list)
-    for row in rows:
-        day_timestamp = int(row[0])
-        date_str = datetime.fromtimestamp(day_timestamp, ZoneInfo("Europe/Kyiv")).strftime("%d.%m")
-        days_data[date_str].append((day_timestamp, *row[1:]))
+    lines = "\n".join(
+        f"<blockquote>🔌 <b>{fmt(i[0])} – {fmt(i[1])}</b>  — (<i>на {format_duration(i[1] - i[0])}</i>)</blockquote>"
+        for i in segs)
+    return f"{title}\n {lines}"
 
-    parts = []
-    for date_str, day_rows in days_data.items():
-        all_segs = get_outages(day_rows)
-        segs = upcoming(all_segs)
-        body = "\n".join(
-            f"<blockquote>🔌 <b>{fmt(i[0])} – {fmt(i[1])}</b>  — (<i>на {format_duration(i[1] - i[0])}</i>)</blockquote>"
-            for i in segs) or "<blockquote>Відключень немає ✅</blockquote>"
-        parts.append(f"📅 {date_str}\n{body}")
 
-    return "\n\n".join(parts)
+def format_schedule_to_send(rows):
+    by_day = {row[0]: row for row in rows}
+    return "\n\n".join([
+        format_day("Сьогодні", by_day.get(day_start(0))),
+        format_day("Завтра", by_day.get(day_start(1))),
+    ])
 
 
 async def create_notification(bot):
@@ -124,7 +134,7 @@ async def create_notification(bot):
                 diff_minutes = diff / 60
                 if 0 < diff_minutes <= 15:
                     if not check_is_sended(region=region, group_name=group, start_time=int(s[0])):
-                        message_text = f"Через {int(diff_minutes)} хвилин планується вимкнення для вашої черги {group.removeprefix("GPV")}."
+                        message_text = f"Через {int(diff_minutes)} хвилин планується вимкнення для вашої черги <b>{group.removeprefix("GPV")}</b>."
                         tasks = [send_single_notification(bot, user_id, message_text) for user_id in user_ids]
                         add_notification(region, group, s[0])
                         result = await asyncio.gather(*tasks)
