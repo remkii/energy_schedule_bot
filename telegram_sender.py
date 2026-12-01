@@ -1,4 +1,5 @@
 import asyncio
+import html
 import json
 from collections import defaultdict
 
@@ -41,9 +42,9 @@ async def start_broadcast(bot, changed):
             schedule = get_schedule_by_group_and_region(region=region, group_name=group)
             label = group.removeprefix("GPV")
             if all(status == "new" for status in days.values()):
-                title = f"<b>🆕Додано новий графік для черги {label}</b>"
+                title = f"<b>🆕Додано новий графік для черги {label}:</b>"
             else:
-                title = f"<b>🔄Оновлено графік для черги {label}</b>"
+                title = f"<b>🔄Оновлено графік для черги {label}:</b>"
             message_text = f"{title}\n{format_schedule_to_send(schedule)}"
             tasks = [send_single_notification(bot, user_id, message_text) for user_id in user_ids]
             result = await asyncio.gather(*tasks)
@@ -105,16 +106,21 @@ def format_day(title, row):
         return f"{title}\n<blockquote>Більше відключень немає✅</blockquote>"
 
     fmt = lambda ts: datetime.fromtimestamp(ts, TZ).strftime("%H:%M")
+    total = format_duration(sum(i[1] - i[0] for i in segs))
     lines = "\n".join(
-        f"<blockquote>🔌 <b>{fmt(i[0])} – {fmt(i[1])}</b>  — (<i>на {format_duration(i[1] - i[0])}</i>)</blockquote>"
-        for i in segs)
-    return f"{title}\n {lines}"
+        f"<blockquote>🔌 <b>{fmt(i[0])} – {fmt(i[1])}</b> <i>({format_duration(i[1] - i[0])})</i></blockquote>"
+        for i in segs
+    )
+    return f"<b>{title}</b> • <i>{total} без світла</i>\n{lines}"
 
 
 def format_schedule_to_send(rows):
-    by_day = {row[0]: row for row in rows}
+    if not rows:
+        return "<blockquote>Графіків наразі немає 📭</blockquote>"
 
+    by_day = {row[0]: row for row in rows}
     parts = []
+
     for name, offset in (("📅 Сьогодні", 0), ("📅 Завтра", 1)):
         ts = day_start(offset)
         date = datetime.fromtimestamp(ts, TZ).strftime("%d.%m")
@@ -122,7 +128,17 @@ def format_schedule_to_send(rows):
         if formatting:
             parts.append(formatting)
 
-    return "\n\n".join(parts) or "<blockquote>Графіків наразі немає 📭</blockquote>"
+    if not parts:
+        return "<blockquote>Графіків наразі немає 📭</blockquote>"
+
+    text = "\n\n".join(parts)
+
+
+    site_update = next((row[2] for row in rows if row[2]), None)
+    if site_update:
+        text += f"\n\n<i>🕒 Оновлено: {html.escape(str(site_update))}</i>"
+
+    return text
 
 
 async def create_notification(bot):
