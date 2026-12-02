@@ -9,7 +9,8 @@ from zoneinfo import ZoneInfo
 
 from aiogram.exceptions import TelegramRetryAfter, TelegramForbiddenError
 
-from models import get_users_by_group_and_region, get_schedule_by_group_and_region, check_is_sended, add_notification
+from models import get_users_by_group_and_region, get_schedule_by_group_and_region, check_is_sended, add_notification, \
+    get_user_notifications
 from selector import REGIONS
 
 MAX_CONCURRENT_REQUESTS = 25
@@ -152,14 +153,40 @@ async def create_notification(bot):
             schedule = get_schedule_by_group_and_region(region=region, group_name=group)
 
             all_segs = get_outages(schedule)
-            for s in all_segs:
-                diff = s[0] - now
-                diff_minutes = diff / 60
-                if 0 < diff_minutes <= 15:
-                    if not check_is_sended(region=region, group_name=group, start_time=int(s[0])):
-                        message_text = f"Через {int(diff_minutes)} хвилин планується вимкнення для вашої черги <b>{group.removeprefix("GPV")}</b>."
-                        tasks = [send_single_notification(bot, user_id, message_text) for user_id in user_ids]
-                        add_notification(region, group, s[0])
-                        result = await asyncio.gather(*tasks)
-                        success_count = sum(1 for r in result if r)
-                        print(f"Successfully sended to {success_count}/{len(user_ids)} users")
+            if not all_segs:
+                continue
+            users_prefs = {
+                uid: get_user_notifications(uid) for uid in user_ids
+            }
+            tasks = []
+            for start_ts,end_ts in all_segs:
+                events=[("off",start_ts,"вимкнення"),("on",end_ts,"ввімкнення")]
+                for event_type,event_ts,action_word in events:
+                    diff_minutes = (event_ts - now) / 60
+                    if diff_minutes <= 0:
+                        continue
+                    for uid,prefs in users_prefs.items():
+                        for code in prefs:
+                            p_type,p_mins_str=code.split(":")
+                            if p_type!=event_type:
+                                continue
+                            target_mins = int(p_mins_str)
+                            # if target_mins == 3000:
+                            #     is_time = diff_minutes > 0
+                            # else:
+                            is_time = (target_mins - 1) < diff_minutes <= target_mins
+
+                            if is_time:
+                                if not check_is_sended(user_id=uid,event_time=int(event_ts),code=code):
+                                    mins_left = max(1,round(diff_minutes))
+                                    text= (f"⚡ Через <b>{mins_left} хв</b>"
+                                        f" планується {action_word} для вашої"
+                                        f" черги <b>{group.removeprefix('GPV')}</b>.")
+                                    tasks.append(send_single_notification(bot,uid,text))
+                                    add_notification(uid,int(event_ts),code)
+            if tasks:
+                results=await asyncio.gather(*tasks)
+                success_count = sum(1 for r in results if r)
+                print(f"[{region} {group}] Відправлено {success_count}/{len(tasks)}"
+                    " сповіщень")
+
