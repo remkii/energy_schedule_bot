@@ -143,14 +143,20 @@ async def start(message: Message):
         return
     await message.answer("Привіт! ⚡\n"
                          "Я допоможу стежити за відключеннями електроенергії.\n\n"
-                         "Оберіть свій регіон:", reply_markup=region_keyboard()
+                         "Оберіть свій регіон:\n\n"
+                         "<i>Регіони будуть додаватись поступово. Якщо вашого ще немає — не хвилюйтесь, ми вже працюємо над цим! ⚡</i>"
+                         , reply_markup=region_keyboard()
                          )
 
 
 @dp.message(Command("settings"))
 @dp.message(F.text == "Змінити регіон/чергу ⚙️")
 async def settings(message: Message):
-    await message.answer("Оберіть свій регіон:", reply_markup=region_keyboard())
+    await message.answer(
+        "Оберіть свій регіон:\n\n"
+        "<i>Регіони будуть додаватись поступово. Якщо вашого ще немає — не хвилюйтесь, ми вже працюємо над цим! ⚡</i>",
+        reply_markup=region_keyboard(),
+    )
 
 
 @dp.message(Command("graph"))
