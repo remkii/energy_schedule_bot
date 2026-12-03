@@ -4,6 +4,7 @@ import os
 
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import CommandStart, Command
 from dotenv import load_dotenv
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, ReplyKeyboardMarkup
@@ -14,6 +15,7 @@ from models import create_db, save_user, get_user, get_schedule_by_group_and_reg
     delete_junk_from_notifications, get_user_notifications, save_user_notifications
 from saver_data import save_schedule_data
 from selector import select_parser, REGIONS
+from services import get_current_status
 from telegram_sender import start_broadcast, format_schedule_to_send, create_notification
 
 load_dotenv()
@@ -159,20 +161,48 @@ async def settings(message: Message):
     )
 
 
+def build_graph_text(user_id: int) -> str | None:
+    user_data = get_user(user_id)
+    if not user_data:
+        return None
+    region, group = user_data
+    schedule = get_schedule_by_group_and_region(region=region, group_name=group)
+    return (
+        f"<b>⚡ Графік вимкнень для черги {group.removeprefix('GPV')}</b>\n\n"
+        f"<i>{get_current_status(schedule)}</i>\n\n"
+        f"{format_schedule_to_send(schedule)}"
+    )
+
 @dp.message(Command("graph"))
 @dp.message(F.text == "Графік вимкнень 📅")
 async def graph(message: Message):
-    user_data = get_user(message.chat.id)
-    if not user_data:
+    text = build_graph_text(message.chat.id)
+    if not text:
         await message.answer("Ви ще не обрали регіон та чергу. Натисніть /start для налаштування ⚙️")
         return
 
-    region, group = user_data
-    schedule = get_schedule_by_group_and_region(region=region, group_name=group)
-    await message.answer(
-        f"<b>⚡ Графік вимкнень для черги {group.removeprefix('GPV')}</b>\n\n"
-        f"{format_schedule_to_send(schedule)}"
-    )
+    await message.answer(text, reply_markup=refresh())
+
+@dp.callback_query(F.data == "refresh")
+async def on_refresh(callback: CallbackQuery):
+    text = build_graph_text(callback.from_user.id)
+    if not text:
+        await callback.answer("Спочатку оберіть регіон та чергу через /start ⚙️", show_alert=True)
+        return
+
+    try:
+        await callback.message.edit_text(text, reply_markup=refresh())
+        await callback.answer("Оновлено ✅")
+    except TelegramBadRequest as e:
+        if "message is not modified" in str(e):
+            await callback.answer("Дані вже актуальні ✅")
+        else:
+            raise
+
+def refresh():
+    builder = InlineKeyboardBuilder()
+    builder.button(text="🔄 Оновити", callback_data="refresh")
+    return builder.as_markup()
 
 
 def region_keyboard():
