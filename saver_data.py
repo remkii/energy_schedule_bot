@@ -10,7 +10,11 @@ def save_schedule_data():
     for region in REGIONS:
         today = int(datetime.now(ZoneInfo("Europe/Kyiv"))
                     .replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
-        fact = select_parser(region)
+        try:
+            fact = select_parser(region)
+        except Exception:
+            logging.exception("Парсер регіону %s впав", region)
+            continue
         if not fact or not fact.get("data"):
             continue
         for day, day_data in fact["data"].items():
