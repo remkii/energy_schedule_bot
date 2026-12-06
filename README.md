@@ -1,80 +1,115 @@
-# ⚡ Power Outage Telegram Bot
+# ⚡ Energy Schedule Bot
 
-A Telegram bot that tracks scheduled power outages in Ukraine and notifies users when their schedule changes or an outage is about to start.
+A Telegram bot that tracks scheduled power outages in Ukraine. Choose your region and outage queue once, then get notified when your schedule changes and shortly before the power goes off or comes back.
 
-Currently supports **Kyiv Oblast** (DTEK Kyiv Regional Networks). Support for more regions is designed in and in progress (Ivano-Frankivsk Oblast next).
+**Try it:** [@shopografiku_bot](https://t.me/shopografiku_bot)
 
-> **Status:** MVP, actively developed. Link: https://t.me/shopografiku_bot
+| Region | Source | How it's collected |
+|---|---|---|
+| Kyiv Oblast | DTEK Kyiv Regional Networks | Browser automation (Playwright), the site is protected by anti-bot checks |
+| Ivano-Frankivsk Oblast | Oblenergo public JSON API | Plain HTTP requests |
 
-![img.png](img.png)<!-- Add a screenshot or GIF of the bot here -->
-<!-- ![Demo](docs/demo.png) -->
+> **Status:** MVP, actively developed.
 
+![img_1.png](img_1.png)
 ## Features
 
-- **Region and queue selection** through an inline-keyboard menu; the choice is stored per user
-- **Automatic schedule updates** every 5 minutes by scraping the utility's website
-- **Change detection**: users get a message only when the schedule for *their* queue actually changes
-- **15-minute reminders** before an outage starts, sent once per outage
-- **Current schedule view** that hides intervals that have already passed and merges outages that cross midnight into one interval
-- **Automatic cleanup** of outdated schedules and sent-notification records
-- **Resilient background loops**: a site failure is logged and retried, it doesn't stop the bot
-- **Handles blocked users and Telegram rate limits** during broadcasts
+- **Region and queue selection** through inline menus; the choice is stored per user
+- **Persistent main menu** (schedule, change region/queue, reminders) plus `/start`, `/graph` and `/settings` commands
+- **Schedule view**
+  - a status line: power is on / off, with a countdown to the next change
+  - **Today** and **Tomorrow** blocks with dates, interval durations and total time without power
+  - intervals that already passed are hidden; an outage crossing midnight is one interval
+  - the Tomorrow block appears as soon as the schedule for it is published
+- **🔄 Refresh button** that edits the message in place and handles Telegram's "message is not modified" case
+- **Update notifications only for what changed**: only users of the affected queue are messaged, and a newly published schedule is announced differently from an update
+- **Configurable reminders** per user: before an outage starts and before the power returns, at 5 / 15 / 30 minutes, any combination, each sent once per event
+- **Background loops** for schedule updates (every 5 minutes) and reminders (every minute), with errors logged instead of stopping the bot
+- **Broadcast safety**: limited concurrency, Telegram `RetryAfter` handling, blocked users don't break a broadcast
+- **Housekeeping**: outdated schedules and sent-reminder records are cleaned up automatically; the DB schema is versioned with `PRAGMA user_version`
+
+Example message:
+
+```
+⚡ Графік вимкнень для черги 1.2
+
+🟢 Світло є • До відключення: 2 год 15 хв (о 16:00)
+
+📅 Сьогодні (29.11) • 4 год без світла
+🔌 16:00 – 20:00 (4 год)
+
+📅 Завтра (30.11) • 6 год без світла
+🔌 09:00 – 12:00 (3 год)
+🔌 18:00 – 21:00 (3 год)
+
+🕒 Оновлено: 29.11.2026 12:37
+```
 
 ## Tech stack
 
-- Python 3, `asyncio`
-- [aiogram 3](https://docs.aiogram.dev/) for the Telegram bot
-- [Playwright](https://playwright.dev/python/) to load the source site, which is protected by anti-bot checks
-- SQLite (`sqlite3`) for users, schedules and sent reminders
-- `python-dotenv` for configuration
+- Python 3.12+, `asyncio`
+- [aiogram 3](https://docs.aiogram.dev/): Telegram bot framework (HTML parse mode)
+- [Playwright](https://playwright.dev/python/): loading the DTEK site
+- `curl_cffi`: HTTP client for the Oblenergo JSON API
+- SQLite (`sqlite3`): users, schedules, reminder settings, sent reminders
+- `python-dotenv`, `tzdata`: configuration and time zones (Europe/Kyiv)
 
 ## How it works
 
 ```
-            ┌────────────────────┐
-            │   Utility website  │
-            └─────────┬──────────┘
-                      │ scrape (every 5 min)
-              ┌───────▼────────┐
-              │ parser adapter │  one per region, same output format
-              └───────┬────────┘
-                      │ normalized schedule
-              ┌───────▼────────┐        ┌──────────────┐
-              │  saver_data    ├───────►│   SQLite     │
-              │ (diff vs. DB)  │        │ users        │
-              └───────┬────────┘        │ schedules    │
-                      │ changed groups  │ notifications│
-              ┌───────▼────────┐        └──────▲───────┘
-              │ broadcast      │               │
-              └────────────────┘     ┌─────────┴────────┐
-                                     │ reminder loop    │ (every 60 s, DB only)
-                                     └──────────────────┘
+ DTEK website                Oblenergo JSON API
+      │ Playwright                  │ HTTP
+ ┌────▼───────┐              ┌──────▼──────┐
+ │ parser_dtek│              │ parser_oeif │    one adapter per region,
+ └────┬───────┘              └──────┬──────┘    same output format
+      └──────────────┬──────────────┘
+                     │ common format
+              ┌──────▼───────┐         ┌────────────────────┐
+              │ saver_data   ├────────►│       SQLite       │
+              │ (diff vs DB) │         │ users              │
+              └──────┬───────┘         │ schedules          │
+                     │ changed queues  │ user_notifications │
+              ┌──────▼───────┐         │ notifications      │
+              │  broadcast   │         └─────────▲──────────┘
+              └──────────────┘                   │
+                                      ┌──────────┴───────────┐
+                                      │ reminder loop (60 s) │ reads DB only
+                                      └──────────────────────┘
 ```
 
-1. A background loop fetches the schedule for each configured region.
-2. The result is compared with what is stored in the database, one row per `(region, queue, day)`. Only the queues that changed trigger a broadcast.
-3. A second loop runs every minute, reads only the database, finds outages starting within the next 15 minutes and sends a reminder once per outage.
-4. Each region has its own parser adapter that returns data in a shared format, so the storage, broadcast and reminder code doesn't depend on the source site.
+1. **Update loop** (every 5 minutes): each region's parser fetches the schedule, `saver_data` compares it with the database (one row per `region + queue + day`) and returns only the queues that changed, and the broadcast goes to the users of those queues.
+2. **Reminder loop** (every minute): reads only the database, computes outage start and end times from the stored schedule and sends a reminder when an event enters a user's chosen window. Each reminder is recorded per `(user, event time, type)` so it is sent once.
+3. **Common data format.** Every region adapter returns the same structure, so storage, change detection, reminders and message formatting don't depend on the source:
+   ```
+   {"update": "<source timestamp>",
+    "data": {<midnight timestamp of the day>: {<queue>: {"1".."24": status}}}}
+   ```
+   Hour statuses: `yes` (power on), `no` (off the whole hour), `first` / `second` (off the first / second half of the hour).
+4. **Ivano-Frankivsk adapter.** The API returns intervals like `15:30–19:00`, so the adapter splits the day into 48 half-hour cells, marks the cells covered by outages and folds them into the hourly statuses above.
+5. **`services.py`** turns stored hourly statuses back into absolute intervals (merging neighbours across midnight) and builds the status line and the Today / Tomorrow text.
 
 ## Project structure
 
 ```
 .
-├── main.py             # bot setup, handlers, background loops
-├── models.py           # SQLite schema and queries
-├── parser_dtek.py      # DTEK (Kyiv Oblast) scraper
+├── main.py             # bot setup, handlers, menus, background loops
+├── models.py           # SQLite schema, migrations and queries
+├── services.py         # interval logic and message formatting
+├── parser_dtek.py      # Kyiv Oblast scraper (Playwright)
+├── parser_oeif.py      # Ivano-Frankivsk Oblast adapter (JSON API)
 ├── selector.py         # region registry and parser selection
 ├── saver_data.py       # saves schedules, detects changes
 ├── telegram_sender.py  # broadcasts and reminders
 ├── requirements.txt
-└── .env.example
+├── LICENSE
+└── .gitignore
 ```
 
 ## Getting started
 
 ### Requirements
 
-- Python 3.11+
+- Python 3.12+
 - A bot token from [@BotFather](https://t.me/BotFather)
 
 ### Installation
@@ -92,10 +127,12 @@ playwright install chromium
 
 ### Configuration
 
-Copy `.env.example` to `.env` and set your token:
+Create a `.env` file in the project root:
 
 ```
 BOT_TOKEN=your_telegram_bot_token
+# optional: where the SQLite file lives (default: users_data.db)
+DB_PATH=data/users_data.db
 ```
 
 ### Run
@@ -104,30 +141,32 @@ BOT_TOKEN=your_telegram_bot_token
 python main.py
 ```
 
-The SQLite database file is created automatically on the first run.
+The database and its tables are created automatically on the first run.
+
+## Deployment notes
+
+- **Persistent storage.** SQLite is a single file. On a container platform, mount a persistent volume and point `DB_PATH` at it, otherwise users and settings are lost on every redeploy.
+- **Playwright needs system libraries** (fonts, `libnss3` and others) in addition to the browser itself. Use `playwright install --with-deps chromium` or the official `mcr.microsoft.com/playwright/python` Docker image, with the image tag matching the pinned `playwright` version.
 
 ## Adding a new region
 
-1. Write a parser adapter that returns the same structure as the existing one:
-   ```
-   {"update": "<source timestamp>", "data": {<day timestamp>: {<queue>: {"1".."24": status}}}}
-   ```
-2. Register the region (code, display name, list of queues) in the registry in `selector.py` and route it in `select_parser`.
+1. Write a parser adapter that returns the common format described above.
+2. Add the region (code, display name, list of queues) to `REGIONS` in `selector.py` and route it in `select_parser`.
 3. The region appears in the bot menu automatically.
 
 ## Roadmap
 
-- [ ] Ivano-Frankivsk Oblast support
 - [ ] Address lookup to determine the queue automatically
-- [ ] Notification on outage end / power restored
-- [ ] Per-user reminder time and quiet hours
-- [ ] Deployment guide (systemd / Docker)
-- [ ] Tests for schedule parsing and interval merging
+- [ ] Quiet hours for reminders
+- [ ] Schedule as an image
+- [ ] Tests for interval merging and schedule conversion
+- [ ] Dockerfile and deployment guide
+- [ ] More regions
 
 ## Disclaimer
 
-This is an unofficial project and is not affiliated with any utility company. Schedules are taken from public websites and may be delayed or change without notice. The bot polls sources at a low frequency; please respect the terms of use of the sites you scrape.
+This is an unofficial project and is not affiliated with any utility company. Schedules come from public websites and may be delayed or change without notice. The bot polls the sources at a low frequency; please respect the terms of use of the sites you scrape.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). <!-- or replace with the license you choose -->
+MIT, see [LICENSE](LICENSE).
